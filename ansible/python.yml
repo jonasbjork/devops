@@ -1,0 +1,69 @@
+---
+- name: Sätt upp Python-applikationsmiljö
+  hosts: localhost
+  connection: local
+  become: true
+
+  vars:
+    app_user: deploy
+    app_dir: /opt/myapp
+    app_port: 8080
+    python_version: python3.12
+    packages:
+      - "{{ python_version }}"
+      - "{{ python_version }}-pip"
+      - git
+      - nginx
+
+  tasks:
+    - name: Installera systempaket
+      ansible.builtin.dnf:
+        name: "{{ packages }}"
+        state: present
+
+    - name: Skapa applikationsanvändare
+      ansible.builtin.user:
+        name: "{{ app_user }}"
+        shell: /bin/bash
+        create_home: true
+
+    - name: Skapa applikationskatalog
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0755"
+
+    - name: Klona applikationskod
+      ansible.builtin.git:
+        repo: https://github.com/example/myapp.git
+        dest: "{{ app_dir }}"
+        version: main
+      become_user: "{{ app_user }}"
+
+    - name: Skapa virtuell Python-miljö och installera beroenden
+      ansible.builtin.pip:
+        requirements: "{{ app_dir }}/requirements.txt"
+        virtualenv: "{{ app_dir }}/venv"
+        virtualenv_command: "{{ python_version }} -m venv"
+      become_user: "{{ app_user }}"
+
+    - name: Generera Nginx reverse proxy-konfiguration
+      ansible.builtin.template:
+        src: templates/nginx-app.conf.j2
+        dest: /etc/nginx/conf.d/myapp.conf
+      notify: Starta om Nginx
+
+    - name: Starta och aktivera Nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Starta om Nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: restarted
+
